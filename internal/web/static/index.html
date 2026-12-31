@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#090b0f" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
+  <meta name="description" content="Instant remote power control over Tailscale, Wi-Fi, and phone hotspot with glass-blur power sliders.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TailPower">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <title>TailPower</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="ambient-bg" id="ambient-bg" aria-hidden="true"></div>
+  <div class="drag-tint" id="drag-tint" aria-hidden="true"></div>
+
+  <p class="visually-hidden" id="sr-announcer-label">Status announcements</p>
+  <div id="sr-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+  <div class="toast-region" id="toast-region" role="region" aria-label="Notifications"></div>
+
+  <div class="app-shell">
+    <!-- Loading / Boot state -->
+    <main id="view-loading" class="centered-view" aria-busy="true">
+      <div class="brand-mark brand-mark--lg glass-surface" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v8"/>
+          <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+        </svg>
+      </div>
+      <p class="muted-label">Probing Tailscale, Wi-Fi &amp; hotspot…</p>
+    </main>
+
+    <!-- PIN Unlock View -->
+    <main id="view-login" class="login-view" hidden>
+      <div class="login-header">
+        <div class="brand-mark brand-mark--lg glass-surface" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v8"/>
+            <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+          </svg>
+        </div>
+        <h1 class="login-title">TailPower</h1>
+        <p class="login-subtitle" id="login-device-label">Private laptop remote</p>
+      </div>
+
+      <form id="login-form" class="login-form glass-surface" novalidate>
+        <div class="field-group">
+          <label for="pin-input" class="field-label">Security PIN or passphrase</label>
+          <input
+            id="pin-input"
+            name="pin"
+            type="password"
+            class="pin-input"
+            autocomplete="current-password"
+            placeholder="Enter PIN"
+            minlength="4"
+            maxlength="64"
+            required
+          >
+        </div>
+
+        <p id="login-error" class="form-error" role="alert" hidden></p>
+
+        <button type="submit" id="login-submit" class="btn btn-primary btn-block">
+          Unlock Controls
+        </button>
+
+        <div class="keypad" aria-label="Numeric keypad">
+          <button type="button" class="key-btn" data-key="1">1</button>
+          <button type="button" class="key-btn" data-key="2">2</button>
+          <button type="button" class="key-btn" data-key="3">3</button>
+          <button type="button" class="key-btn" data-key="4">4</button>
+          <button type="button" class="key-btn" data-key="5">5</button>
+          <button type="button" class="key-btn" data-key="6">6</button>
+          <button type="button" class="key-btn" data-key="7">7</button>
+          <button type="button" class="key-btn" data-key="8">8</button>
+          <button type="button" class="key-btn" data-key="9">9</button>
+          <button type="button" class="key-btn key-btn--muted" data-key="clear" aria-label="Clear PIN">Clear</button>
+          <button type="button" class="key-btn" data-key="0">0</button>
+          <button type="button" class="key-btn key-btn--muted" data-key="back" aria-label="Backspace">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/>
+              <line x1="18" y1="9" x2="12" y2="15"/>
+              <line x1="12" y1="9" x2="18" y2="15"/>
+            </svg>
+          </button>
+        </div>
+      </form>
+
+      <p class="login-footnote" id="login-net-info">Tailscale · Same Wi-Fi · Phone Hotspot</p>
+    </main>
+
+    <!-- Main Glass Remote Console -->
+    <div id="view-app" class="console-view" hidden>
+      <header class="topbar">
+        <div class="topbar-identity">
+          <div class="brand-mark glass-surface" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3v8"/>
+              <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+            </svg>
+          </div>
+          <div class="identity-text">
+            <h1 id="device-title" class="device-title">Laptop</h1>
+            <div class="status-line">
+              <span class="status-dot" id="conn-dot" aria-hidden="true"></span>
+              <span id="conn-label" class="status-text">Online</span>
+              <span id="dry-run-badge" class="mode-tag" hidden>Dry Run</span>
+              <span id="relay-badge" class="mode-tag" hidden>WoL Relay</span>
+            </div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" id="btn-refresh" class="icon-btn glass-surface" aria-label="Refresh status and paths">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+              <polyline points="21 3 21 9 15 9"/>
+            </svg>
+          </button>
+          <button type="button" id="btn-theme" class="icon-btn glass-surface" aria-label="Switch color theme">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+          </button>
+          <button type="button" id="btn-logout" class="icon-btn glass-surface" aria-label="Lock and sign out">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+              <polyline points="16 17 21 12 16 7"/>
+              <line x1="21" y1="12" x2="9" y2="12"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- 3-Way Smart Connection Switcher -->
+      <nav class="path-bar glass-surface" aria-label="Connection method">
+        <button type="button" class="path-pill" data-path="tailscale" id="path-tailscale">
+          <span class="path-dot" aria-hidden="true"></span>
+          <span class="path-name">Tailscale</span>
+          <span class="path-meta" id="meta-tailscale">—</span>
+        </button>
+        <button type="button" class="path-pill" data-path="wifi" id="path-wifi">
+          <span class="path-dot" aria-hidden="true"></span>
+          <span class="path-name">Wi-Fi</span>
+          <span class="path-meta" id="meta-wifi">—</span>
+        </button>
+        <button type="button" class="path-pill" data-path="hotspot" id="path-hotspot">
+          <span class="path-dot" aria-hidden="true"></span>
+          <span class="path-name">Hotspot</span>
+          <span class="path-meta" id="meta-hotspot">—</span>
+        </button>
+      </nav>
+
+      <main class="main-stack">
+        <!-- Offline warning banner -->
+        <section id="offline-banner" class="alert-banner glass-surface alert-banner--neutral" role="status" hidden>
+          <div>
+            <strong class="alert-title">All paths unreachable</strong>
+            <p class="alert-desc">Connect phone hotspot to laptop, verify Tailscale/Wi-Fi, or wake via LAN relay.</p>
+          </div>
+          <a id="relay-jump-link" class="btn btn-sm btn-secondary" href="#" hidden>Relay</a>
+        </section>
+
+        <!-- Pending Scheduled Action Banner -->
+        <section id="pending-banner" class="alert-banner glass-surface alert-banner--amber" role="status" aria-live="polite" hidden>
+          <div class="pending-info">
+            <span class="pending-label" id="pending-action-label">Scheduled shutdown</span>
+            <span class="pending-timer" id="pending-timer">00:00</span>
+          </div>
+          <button type="button" id="btn-cancel-scheduled" class="btn btn-sm btn-cancel-strong">
+            Cancel
+          </button>
+        </section>
+
+        <!-- Main Glass Gesture Deck (laptop mode) -->
+        <section id="power-section" class="gesture-deck-wrap" aria-label="Power gesture controls">
+          <div class="gesture-deck">
+            <!-- Vertical Frosted-Glass Power Track: UP = Restart, DOWN = Shut Down -->
+            <div class="vslider-card glass-surface">
+              <div class="vslider-track" id="vslider-track" data-state="idle">
+                <div class="vslider-fill vslider-fill--up" aria-hidden="true"></div>
+                <div class="vslider-fill vslider-fill--down" aria-hidden="true"></div>
+
+                <button type="button" class="vslider-cap vslider-cap--top" id="btn-restart" data-action="restart" aria-label="Restart laptop">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                    <path d="M3 3v5h5"/>
+                  </svg>
+                  <span id="label-cap-up">Restart</span>
+                </button>
+
+                <div class="vslider-chevrons vslider-chevrons--up" aria-hidden="true">⌃</div>
+
+                <div
+                  class="vslider-puck"
+                  id="vslider-puck"
+                  role="slider"
+                  tabindex="0"
+                  aria-label="Slide down to shut down, slide up to restart"
+                  aria-valuemin="-100"
+                  aria-valuemax="100"
+                  aria-valuenow="0"
+                  aria-valuetext="Centered"
+                >
+                  <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 2.5v9.5"/>
+                    <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+                  </svg>
+                </div>
+
+                <div class="vslider-chevrons vslider-chevrons--down" aria-hidden="true">⌄</div>
+
+                <button type="button" class="vslider-cap vslider-cap--bottom" id="btn-shutdown" data-action="shutdown" aria-label="Shut down laptop">
+                  <span id="label-cap-down">Power Off</span>
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 2v10"/>
+                    <path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>
+                  </svg>
+                </button>
+              </div>
+              <p class="vslider-hint" id="vslider-status-hint">↓ off · ↑ restart</p>
+            </div>
+
+            <!-- Right Column: Compact Glass Telemetry + Lock Button -->
+            <div class="side-stack">
+              <div id="telemetry-section" class="telemetry-glass glass-surface" aria-label="System telemetry">
+                <div class="metric-cell">
+                  <div class="metric-head">
+                    <span class="metric-label">Battery</span>
+                    <span class="metric-sub" id="stat-battery-sub">—</span>
+                  </div>
+                  <div class="metric-value" id="stat-battery">—</div>
+                  <progress id="prog-battery" class="metric-bar" value="0" max="100" aria-label="Battery level"></progress>
+                </div>
+                <div class="metric-cell">
+                  <div class="metric-head">
+                    <span class="metric-label">CPU</span>
+                    <span class="metric-sub" id="stat-os">—</span>
+                  </div>
+                  <div class="metric-value" id="stat-cpu">—</div>
+                  <progress id="prog-cpu" class="metric-bar" value="0" max="100" aria-label="CPU usage"></progress>
+                </div>
+                <div class="metric-cell">
+                  <div class="metric-head">
+                    <span class="metric-label">Memory</span>
+                    <span class="metric-sub" id="stat-ram-sub">—</span>
+                  </div>
+                  <div class="metric-value" id="stat-ram">—</div>
+                  <progress id="prog-ram" class="metric-bar" value="0" max="100" aria-label="Memory usage"></progress>
+                </div>
+                <div class="metric-cell metric-cell--compact">
+                  <div class="metric-head">
+                    <span class="metric-label">Uptime</span>
+                    <span class="metric-sub" id="stat-user">—</span>
+                  </div>
+                  <div class="metric-value metric-value--sm" id="stat-uptime">—</div>
+                </div>
+              </div>
+
+              <button type="button" id="btn-lock" class="lock-tile glass-surface" data-action="lock">
+                <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="4" y="11" width="16" height="10" rx="2"/>
+                  <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+                </svg>
+                <span>Lock Screen</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Horizontal Glass Sleep Slider: Swipe RIGHT = Sleep -->
+          <div class="hslider-track glass-surface" id="hslider-track" data-state="idle">
+            <div class="hslider-fill" aria-hidden="true"></div>
+            <div
+              class="hslider-puck"
+              id="hslider-puck"
+              role="slider"
+              tabindex="0"
+              aria-label="Slide right to sleep laptop"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="0"
+              aria-valuetext="Ready"
+            >
+              <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+              </svg>
+            </div>
+            <button type="button" class="hslider-label-btn" id="btn-sleep" data-action="sleep" aria-label="Put laptop to sleep">
+              <span id="hslider-label">Slide right to Sleep</span>
+              <span class="hslider-arrows" aria-hidden="true">››</span>
+            </button>
+          </div>
+
+          <!-- Timer & Force Controls -->
+          <div class="control-section glass-surface">
+            <div class="section-header">
+              <h2 class="section-title">Execution Options</h2>
+              <span class="last-event" id="last-event-text"></span>
+            </div>
+
+            <fieldset class="delay-fieldset">
+              <legend class="sub-label">Timer delay (Now = instant on swipe)</legend>
+              <div class="segment-group" role="radiogroup" aria-label="Delay before action">
+                <label class="segment-option">
+                  <input type="radio" name="delay" value="0" checked>
+                  <span>Now</span>
+                </label>
+                <label class="segment-option">
+                  <input type="radio" name="delay" value="300">
+                  <span>5m</span>
+                </label>
+                <label class="segment-option">
+                  <input type="radio" name="delay" value="900">
+                  <span>15m</span>
+                </label>
+                <label class="segment-option">
+                  <input type="radio" name="delay" value="1800">
+                  <span>30m</span>
+                </label>
+                <label class="segment-option">
+                  <input type="radio" name="delay" value="3600">
+                  <span>1h</span>
+                </label>
+                <label class="segment-option">
+                  <input type="radio" name="delay" value="custom">
+                  <span>Custom</span>
+                </label>
+              </div>
+              <div id="custom-delay-row" class="custom-delay-row" hidden>
+                <label for="custom-minutes" class="field-label-inline">Minutes</label>
+                <input id="custom-minutes" type="number" inputmode="numeric" min="1" max="10080" value="45" class="mini-input">
+                <span class="field-hint">before executing</span>
+              </div>
+            </fieldset>
+
+            <div class="switch-row">
+              <label for="force-toggle" class="switch-label">
+                <span class="switch-title">Force close apps</span>
+                <span class="switch-desc">Kills unresponsive apps immediately; unsaved work may be lost.</span>
+              </label>
+              <input id="force-toggle" class="native-switch" type="checkbox" switch>
+            </div>
+          </div>
+        </section>
+
+        <!-- Connection Paths Configuration Drawer -->
+        <section class="control-section glass-surface" aria-labelledby="paths-heading">
+          <details id="paths-details" class="disclosure">
+            <summary class="disclosure-summary">
+              <span id="paths-heading" class="section-title">Connection Paths</span>
+              <span class="disclosure-meta" id="paths-summary-meta">Auto fallback</span>
+            </summary>
+
+            <div class="disclosure-body">
+              <p class="wol-empty">
+                TailPower automatically fails over: <strong>Tailscale → Same Wi-Fi → Phone Hotspot</strong>.
+                On any power command, if the active path drops, it tries the other two instantly.
+              </p>
+
+              <form id="paths-form" class="wol-form" novalidate>
+                <div class="field-group">
+                  <label for="cfg-wifi-url" class="field-label">Same Wi-Fi URL (auto-detected if blank)</label>
+                  <input id="cfg-wifi-url" type="url" class="text-input mono-input" placeholder="http://192.168.1.42:9473">
+                </div>
+                <div class="field-group">
+                  <label for="cfg-hotspot-url" class="field-label">Phone Hotspot URL (auto-detected when connected)</label>
+                  <input id="cfg-hotspot-url" type="url" class="text-input mono-input" placeholder="http://172.20.10.3:9473">
+                </div>
+                <div class="field-group">
+                  <label for="cfg-relay-url" class="field-label">WoL Relay URL (optional)</label>
+                  <input id="cfg-relay-url" type="url" class="text-input mono-input" placeholder="http://100.x.y.z:9473">
+                </div>
+                <button type="submit" class="btn btn-secondary btn-block">Save Paths &amp; Probe Now</button>
+              </form>
+            </div>
+          </details>
+        </section>
+
+        <!-- Wake-on-LAN Panel -->
+        <section id="wol-section" class="control-section glass-surface" aria-labelledby="wol-heading">
+          <details id="wol-details" class="disclosure">
+            <summary class="disclosure-summary">
+              <span id="wol-heading" class="section-title">Wake-on-LAN</span>
+              <span class="disclosure-meta" id="wol-summary-meta">Power back on</span>
+            </summary>
+
+            <div class="disclosure-body">
+              <div id="self-lan-box" class="lan-info-row" hidden>
+                <div class="lan-kv">
+                  <span class="lan-k">This laptop MAC</span>
+                  <code class="lan-v" id="self-mac">—</code>
+                </div>
+                <div class="lan-kv">
+                  <span class="lan-k">LAN Broadcast</span>
+                  <code class="lan-v" id="self-bcast">—</code>
+                </div>
+                <button type="button" id="btn-copy-wol" class="btn btn-sm btn-secondary">
+                  Copy relay command
+                </button>
+              </div>
+
+              <div class="wol-list" id="wol-list" aria-live="polite"></div>
+
+              <details class="nested-disclosure" id="wol-add-details">
+                <summary class="nested-summary">Add LAN device</summary>
+                <form id="wol-add-form" class="wol-form" novalidate>
+                  <div class="field-group">
+                    <label for="wol-name" class="field-label">Device name</label>
+                    <input id="wol-name" type="text" class="text-input" maxlength="60" placeholder="Gaming Laptop" required>
+                  </div>
+                  <div class="form-row-2">
+                    <div class="field-group">
+                      <label for="wol-mac" class="field-label">MAC address</label>
+                      <input id="wol-mac" type="text" class="text-input mono-input" placeholder="AA:BB:CC:DD:EE:FF" required>
+                    </div>
+                    <div class="field-group">
+                      <label for="wol-bcast" class="field-label">Broadcast IP</label>
+                      <input id="wol-bcast" type="text" class="text-input mono-input" placeholder="192.168.1.255" value="255.255.255.255">
+                    </div>
+                  </div>
+                  <div class="field-group">
+                    <label for="wol-hosturl" class="field-label">TailPower URL (optional, for online check)</label>
+                    <input id="wol-hosturl" type="url" class="text-input" placeholder="http://100.x.y.z:9473">
+                  </div>
+                  <button type="submit" class="btn btn-secondary btn-block">Save Device</button>
+                </form>
+              </details>
+            </div>
+          </details>
+        </section>
+      </main>
+
+      <footer class="app-footer">
+        <span id="footer-active-path">Auto-routing</span>
+        <span id="footer-updated">—</span>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal Dialog (used when clicking fallback labels or scheduling) -->
+  <dialog id="confirm-dialog" class="confirm-dialog glass-surface" closedby="any" aria-labelledby="confirm-title" aria-describedby="confirm-desc">
+    <form method="dialog" class="dialog-form">
+      <div class="dialog-header">
+        <div class="dialog-icon" id="confirm-icon" aria-hidden="true"></div>
+        <h2 id="confirm-title" class="dialog-title">Confirm action</h2>
+      </div>
+      <p id="confirm-desc" class="dialog-desc"></p>
+      <p id="confirm-warning" class="dialog-warning" hidden></p>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" id="confirm-cancel-btn" class="btn btn-secondary" autofocus>Cancel</button>
+        <button type="submit" value="confirm" id="confirm-ok-btn" class="btn btn-danger">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

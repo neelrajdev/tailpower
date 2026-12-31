@@ -1,0 +1,17 @@
+[Unit]
+Description=TailPower Wake-on-LAN Relay (Tailscale Only)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tailpower
+ExecStart=/usr/local/bin/tailpower relay --wait-tailscale --config /etc/tailpower/relay.json
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
