@@ -1,0 +1,98 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and attach assets to (e.g. v2.1.0)'
+        required: true
+        default: 'v2.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Run Go tests
+        run: go test -race ./...
+
+      - name: Build Windows & Linux binaries
+        run: |
+          mkdir -p dist
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/tailpower-windows-amd64.exe .
+          GOOS=windows GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/tailpower-windows-arm64.exe .
+          GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dist/tailpower-linux-amd64 .
+          GOOS=linux   GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o dist/tailpower-linux-arm64 .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-binaries
+          path: dist/*
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          flutter-version: '3.50.0'
+          cache: true
+
+      - name: Analyze, test, and build release APK
+        working-directory: mobile
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk ../tailpower-android.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: tailpower-android.apk
+
+  publish-release:
+    needs: [build-go, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          FILES="artifacts/go-binaries/* artifacts/android-apk/tailpower-android.apk"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" -R "${{ github.repository }}" $FILES --clobber
+          else
+            gh release create "$TAG" -R "${{ github.repository }}" \
+              --title "TailPower $TAG — Android App & Windows Daemon" \
+              --generate-notes \
+              $FILES
+          fi
